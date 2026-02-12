@@ -1,0 +1,201 @@
+openapi: 3.0.3
+info:
+  title: Payment Gateway API
+  description: >
+    A realistic downstream payment gateway API that models the "eventually
+    consistent" pattern: submit a payment (receive 202 Accepted), then poll
+    for status until the transaction settles. This spec demonstrates Microcks'
+    ability to serve multiple named examples via dispatchers — the same
+    GET endpoint can return pending, completed, or failed responses depending
+    on the selected example.
+  version: 1.0.0
+
+paths:
+  /payments:
+    post:
+      operationId: submitPayment
+      summary: Submit a payment
+      description: >
+        Initiate a new payment transaction. The gateway accepts the request
+        immediately and returns 202 Accepted with a transaction ID. The caller
+        should poll GET /payments/{id} for the final status.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRequest'
+            examples:
+              standard_payment:
+                summary: Standard USD payment
+                value:
+                  amount: 99.99
+                  currency: "USD"
+                  reference: "order-2026-001"
+      responses:
+        '202':
+          description: Payment accepted for processing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+              examples:
+                standard_payment:
+                  summary: Payment accepted — pending processing
+                  value:
+                    transactionId: "txn-7c3f9a2e-4b1d-4e8a-9f6c-3d2e1a0b5c8d"
+                    status: "pending"
+                    createdAt: "2026-02-11T10:00:00Z"
+
+  /payments/{id}:
+    get:
+      operationId: getPaymentStatus
+      summary: Check payment status
+      description: >
+        Retrieve the current status of a payment transaction. The status
+        progresses from "pending" to either "completed" or "failed". Multiple
+        named examples allow Microcks to serve different outcomes via
+        dispatchers.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The transaction ID returned from POST /payments
+          schema:
+            type: string
+          examples:
+            pending:
+              summary: Transaction still processing
+              value: "txn-7c3f9a2e-4b1d-4e8a-9f6c-3d2e1a0b5c8d"
+            completed:
+              summary: Transaction completed
+              value: "txn-7c3f9a2e-4b1d-4e8a-9f6c-3d2e1a0b5c8d"
+            failed:
+              summary: Transaction failed
+              value: "txn-e4a1b2c3-d5f6-7890-abcd-ef1234567890"
+      responses:
+        '200':
+          description: Payment status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentStatus'
+              examples:
+                pending:
+                  summary: Payment is pending
+                  value:
+                    transactionId: "txn-7c3f9a2e-4b1d-4e8a-9f6c-3d2e1a0b5c8d"
+                    status: "pending"
+                    amount: 99.99
+                    currency: "USD"
+                    createdAt: "2026-02-11T10:00:00Z"
+                    updatedAt: "2026-02-11T10:00:00Z"
+                completed:
+                  summary: Payment completed successfully
+                  value:
+                    transactionId: "txn-7c3f9a2e-4b1d-4e8a-9f6c-3d2e1a0b5c8d"
+                    status: "completed"
+                    amount: 99.99
+                    currency: "USD"
+                    createdAt: "2026-02-11T10:00:00Z"
+                    updatedAt: "2026-02-11T10:01:30Z"
+                failed:
+                  summary: Payment failed with error
+                  value:
+                    transactionId: "txn-e4a1b2c3-d5f6-7890-abcd-ef1234567890"
+                    status: "failed"
+                    amount: 49.50
+                    currency: "EUR"
+                    createdAt: "2026-02-11T09:45:00Z"
+                    updatedAt: "2026-02-11T09:46:15Z"
+                    error: "Insufficient funds"
+
+components:
+  schemas:
+    PaymentRequest:
+      type: object
+      required:
+        - amount
+        - currency
+        - reference
+      properties:
+        amount:
+          type: number
+          format: double
+          description: Payment amount
+          example: 99.99
+        currency:
+          type: string
+          description: ISO 4217 currency code
+          example: "USD"
+        reference:
+          type: string
+          description: Caller-provided reference (e.g., order ID)
+          example: "order-2026-001"
+
+    PaymentResponse:
+      type: object
+      required:
+        - transactionId
+        - status
+        - createdAt
+      properties:
+        transactionId:
+          type: string
+          description: Unique transaction identifier assigned by the gateway
+          example: "txn-7c3f9a2e-4b1d-4e8a-9f6c-3d2e1a0b5c8d"
+        status:
+          type: string
+          description: Initial status — always "pending" on submission
+          example: "pending"
+        createdAt:
+          type: string
+          format: date-time
+          description: Timestamp when the payment was accepted
+          example: "2026-02-11T10:00:00Z"
+
+    PaymentStatus:
+      type: object
+      required:
+        - transactionId
+        - status
+        - amount
+        - currency
+        - createdAt
+        - updatedAt
+      properties:
+        transactionId:
+          type: string
+          description: Unique transaction identifier
+          example: "txn-7c3f9a2e-4b1d-4e8a-9f6c-3d2e1a0b5c8d"
+        status:
+          type: string
+          enum:
+            - pending
+            - completed
+            - failed
+          description: Current payment status
+          example: "completed"
+        amount:
+          type: number
+          format: double
+          description: Payment amount
+          example: 99.99
+        currency:
+          type: string
+          description: ISO 4217 currency code
+          example: "USD"
+        createdAt:
+          type: string
+          format: date-time
+          description: Timestamp when the payment was accepted
+          example: "2026-02-11T10:00:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          description: Timestamp of the last status change
+          example: "2026-02-11T10:01:30Z"
+        error:
+          type: string
+          description: Error message (present only when status is "failed")
+          example: "Insufficient funds"

@@ -1,0 +1,149 @@
+// Swagger Parser on the buildscript classpath for spec validation.
+buildscript {
+    repositories {
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'io.swagger.parser.v3:swagger-parser:2.1.37'
+    }
+}
+
+// Root build — orchestrates infrastructure and project lifecycle via Gradle tasks.
+// The loadtest/ subproject (included via settings.gradle) handles Gatling load tests.
+
+defaultTasks 'help'
+
+// Override the built-in help task with our custom task list
+tasks.named('help') {
+    group = 'Microcks POC'
+    description = 'Show available tasks'
+    doLast {
+        println ''
+        println 'Microcks KIND Lab — Available Tasks:'
+        println '─'.multiply(50)
+        tasks.findAll { it.group == 'Microcks POC' }
+              .sort { it.name }
+              .each { println "  ./gradlew ${it.name.padRight(22)} ${it.description}" }
+        println ''
+    }
+}
+
+tasks.register('check', Exec) {
+    group = 'Microcks POC'
+    description = 'Verify all required tools are installed'
+    commandLine 'bash', '-c', '''
+        echo "--- Checking required tools ---"
+        command -v docker >/dev/null 2>&1 && echo "  docker: $(docker --version)" || echo "  docker: NOT FOUND (install: https://docs.docker.com/get-docker/)"
+        command -v kind >/dev/null 2>&1 && echo "  kind: $(kind version)" || echo "  kind: NOT FOUND (install: brew install kind)"
+        command -v kubectl >/dev/null 2>&1 && echo "  kubectl: $(kubectl version --client 2>/dev/null | head -1)" || echo "  kubectl: NOT FOUND (install: brew install kubectl)"
+        command -v helm >/dev/null 2>&1 && echo "  helm: $(helm version --short)" || echo "  helm: NOT FOUND (install: brew install helm)"
+        command -v java >/dev/null 2>&1 && echo "  java: $(java -version 2>&1 | head -1)" || echo "  java: NOT FOUND (install: sdk install java 25-open or brew install openjdk@21)"
+        echo "  gradle: managed by wrapper (no install needed)"
+        echo "--- Done ---"
+    '''
+    // Don't fail the build if a tool is missing — just report
+    ignoreExitValue = true
+}
+
+tasks.register('setupCluster', Exec) {
+    group = 'Microcks POC'
+    description = 'Create KIND cluster and install NGINX Ingress'
+    commandLine 'bash', "${projectDir}/scripts/setup-cluster.sh"
+}
+
+tasks.register('installMicrocks', Exec) {
+    group = 'Microcks POC'
+    description = 'Deploy Microcks via Helm'
+    commandLine 'bash', "${projectDir}/scripts/install-microcks.sh"
+    dependsOn 'setupCluster'
+}
+
+tasks.register('up') {
+    group = 'Microcks POC'
+    description = 'Full stack: create cluster + deploy Microcks'
+    dependsOn 'installMicrocks'
+}
+
+tasks.register('down', Exec) {
+    group = 'Microcks POC'
+    description = 'Destroy the KIND cluster'
+    commandLine 'bash', "${projectDir}/scripts/teardown.sh"
+}
+
+tasks.register('importSpecs', Exec) {
+    group = 'Microcks POC'
+    description = 'Import API specs into Microcks'
+    commandLine 'bash', "${projectDir}/scripts/import-specs.sh"
+}
+
+tasks.register('status', Exec) {
+    group = 'Microcks POC'
+    description = 'Show cluster and pod status'
+    commandLine 'bash', '-c', """
+        echo "--- KIND Cluster ---"
+        kind get clusters 2>/dev/null || echo "No clusters found"
+        echo ""
+        echo "--- Nodes ---"
+        kubectl get nodes 2>/dev/null || echo "Cluster not accessible"
+        echo ""
+        echo "--- Microcks Pods ---"
+        kubectl get pods -n microcks 2>/dev/null || echo "Microcks namespace not found"
+        echo ""
+        echo "--- Access URLs ---"
+        echo "  Microcks:  https://microcks.127.0.0.1.nip.io"
+        echo "  Keycloak:  https://keycloak.127.0.0.1.nip.io"
+        echo "  Credentials: admin / microcks123"
+    """
+    ignoreExitValue = true
+}
+
+tasks.register('clean', Exec) {
+    group = 'Microcks POC'
+    description = 'Uninstall Microcks but keep the cluster'
+    commandLine 'bash', '-c', '''
+        echo "--- Uninstalling Microcks ---"
+        helm uninstall microcks -n microcks 2>/dev/null || echo "Microcks release not found"
+        kubectl delete namespace microcks 2>/dev/null || echo "Namespace not found"
+        echo "--- Done (cluster still running) ---"
+    '''
+    ignoreExitValue = true
+}
+
+tasks.register('e2e', Exec) {
+    group = 'Microcks POC'
+    description = 'End-to-end validation: cluster, pods, specs, mocks'
+    commandLine 'bash', "${projectDir}/scripts/e2e-validate.sh"
+}
+
+tasks.register('validateSpecs') {
+    group = 'Microcks POC'
+    description = 'Validate OpenAPI specs in specs/'
+    doLast {
+        def specDir = file("${projectDir}/specs")
+        def specs = specDir.listFiles()?.findAll { it.name.endsWith('.yaml') || it.name.endsWith('.yml') }
+        if (!specs) {
+            println 'No spec files found in specs/'
+            return
+        }
+        def parser = new io.swagger.v3.parser.OpenAPIV3Parser()
+        def hasErrors = false
+        specs.sort { it.name }.each { specFile ->
+            println "Validating ${specFile.name}..."
+            def result = parser.readLocation(specFile.absolutePath, null, null)
+            if (result.messages?.size() > 0) {
+                result.messages.each { println "  WARNING: ${it}" }
+            }
+            if (result.openAPI == null) {
+                println "  FAILED: Could not parse ${specFile.name}"
+                hasErrors = true
+            } else {
+                def api = result.openAPI
+                println "  OK: ${api.info.title} v${api.info.version} (${api.paths?.size() ?: 0} paths)"
+            }
+        }
+        if (hasErrors) {
+            throw new GradleException('One or more specs failed validation')
+        }
+        println 'All specs valid.'
+    }
+}

@@ -1,0 +1,29 @@
+# Gradle
+.gradle/
+build/
+loadtest/.gradle/
+loadtest/build/
+loadtest/bin/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# KIND
+kubeconfig
+*.kubeconfig
+
+# Gatling reports (generated)
+loadtest/build/reports/
+
+# Helm
+charts/*/charts/
+*.tgz

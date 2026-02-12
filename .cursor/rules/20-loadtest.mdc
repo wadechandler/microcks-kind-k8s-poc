@@ -1,0 +1,51 @@
+---
+description: Gatling load testing patterns and Gradle conventions
+globs: loadtest/**
+---
+
+# Load Testing Patterns
+
+## 1. Gradle Project
+- **Location:** `loadtest/` (composite build included from root `settings.gradle`).
+- **Build DSL:** Groovy (`build.gradle`, not `build.gradle.kts`).
+- **Plugin:** `io.gatling.gradle` (latest stable version from Gradle Plugin Portal).
+- **Java toolchain:** Target Java 21 (works on JDK 21, 22, 23, 24, or 25).
+- **Gradle wrapper:** Uses the root project's `gradlew` — no separate wrapper in `loadtest/`.
+- **Included via:** `includeBuild('loadtest')` in root `settings.gradle`.
+- **Own settings.gradle:** Required with `rootProject.name = 'loadtest'` for composite build.
+
+## 2. Simulation Conventions
+- **Package:** `mockload` (under `src/gatling/java/mockload/`).
+- **Language:** Plain Java (not Scala or Kotlin).
+- **Naming:** `<Name>Simulation.java` (PascalCase, ends with `Simulation`).
+- **Base URL:** Configured via `gatling.conf` or system property, defaults to `http://microcks.127.0.0.1.nip.io`.
+
+## 3. Microcks Mock URL Pattern
+When Microcks imports an OpenAPI spec, it generates mock URLs following this pattern:
+```
+http(s)://<microcks-host>/rest/<API Name>/<API Version>/<path>
+```
+
+For example, if the spec is named "Payment Gateway API" version "1.0.0":
+- `POST /rest/Payment+Gateway+API/1.0.0/payments`
+- `GET /rest/Payment+Gateway+API/1.0.0/payments/{id}`
+
+Note: spaces in API names are URL-encoded as `+` in the mock path.
+
+## 4. Simulation Patterns
+- Use `scenario()` to define user flows.
+- Use `rampUsers()` or `constantUsersPerSec()` for injection profiles.
+- Include `pause()` between requests to simulate realistic user behavior.
+- Use `check(status().is(200))` or appropriate status code checks.
+- Extract values from responses with `jsonPath()` for chaining requests.
+- The `PaymentGatewaySimulation` should demonstrate a POST-then-GET polling pattern.
+
+## 5. Gatling Configuration
+- `src/gatling/resources/gatling.conf` — Set `baseUrl` and any protocol defaults.
+- `src/gatling/resources/logback.xml` — Logging configuration (INFO level default).
+- Reports generate to `loadtest/build/reports/gatling/`.
+
+## 6. Running
+- From root: `./gradlew :loadtest:gatlingRun` (all simulations)
+- Specific: `./gradlew :loadtest:gatlingRun --simulation mockload.PaymentGatewaySimulation`
+- Via Make: `make load-test` or `make load-test-payment` (delegates to `./gradlew`)

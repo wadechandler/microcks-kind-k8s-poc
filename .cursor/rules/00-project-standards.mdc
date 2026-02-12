@@ -1,0 +1,114 @@
+---
+description: Core project standards, tech stack, and structure for the Microcks KIND POC
+globs: *
+---
+
+# Project: Microcks KIND Exploration Lab
+
+## 1. Identity & Purpose
+- **Repository:** `microcks-kind-k8s-poc`
+- **Goal:** Deploy Microcks on a local KIND cluster, import OpenAPI specs, run Gatling load tests against mocks, and produce a shareable demo for a cloud engineering team.
+- **Origin:** Architecture designed collaboratively with Cursor, implemented via task-based sub-agents.
+
+## 2. Tech Stack (Strict - Do Not Deviate)
+- **Shell Scripts:** Bash (`#!/usr/bin/env bash`), `set -euo pipefail` in all scripts.
+- **Kubernetes:** KIND (Kubernetes in Docker) for local clusters.
+- **Ingress:** NGINX Ingress Controller.
+- **Microcks:** Deployed via official Helm chart (`microcks/microcks`).
+- **Hostnames:** `*.127.0.0.1.nip.io` (no `/etc/hosts` editing needed).
+- **API Specs:** OpenAPI 3.0 YAML with inline `examples` for Microcks auto-mock generation.
+- **Spec Validation:** Swagger Parser (Java library) via Gradle task — no npx/Node.js.
+- **Load Testing:** Gatling with `io.gatling.gradle` plugin, Groovy DSL build scripts, Java simulations.
+- **Java:** JDK 25 (via SDKMAN!, `.sdkmanrc` with `java=25-open`). Gradle toolchain targets Java 21 for Gatling compatibility.
+- **Build:** Gradle 8.x with Groovy DSL. Gradle is the primary task engine for the entire project.
+- **Lifecycle:** Gradle tasks are the source of truth for infrastructure and build tasks.
+- **Environment Bootstrap:** Makefile handles pre-JVM setup (`make setup-env` for SDKMAN!/JDK, `make check` for tool verification). These are native Make targets. All other Make targets delegate to `./gradlew`.
+
+## 3. Project Structure
+```
+microcks-kind-k8s-poc/
+  AGENTS.md                          # Agent instructions and architecture
+  README.md                          # How-to-run guide
+  build.gradle                       # Root Gradle build (orchestration + validation)
+  settings.gradle                    # Includes loadtest/ as composite build
+  gradlew / gradlew.bat             # Gradle wrapper (at project root)
+  gradle/wrapper/                    # Gradle wrapper jar + properties
+  Makefile                           # Thin wrapper — delegates to ./gradlew
+  .sdkmanrc                          # Java 25 for SDKMAN!
+  .gitignore
+  .cursor/rules/                     # Context-specific Cursor rules
+  kind/
+    cluster.yaml                     # KIND cluster config
+  helm/
+    values.yaml                      # Microcks Helm values (basic)
+    values-async.yaml                # Microcks Helm values (with Kafka/async)
+  specs/
+    sample-petstore.yaml             # OpenAPI 3.0 Petstore sample
+    sample-payment-gateway.yaml      # OpenAPI 3.0 Payment Gateway sample
+  scripts/
+    setup-cluster.sh                 # Create KIND cluster + install ingress
+    install-microcks.sh              # Helm install Microcks
+    import-specs.sh                  # Import specs via Microcks API
+    e2e-validate.sh                  # End-to-end validation
+    teardown.sh                      # Destroy everything
+  loadtest/                          # Gatling subproject (composite build)
+    build.gradle                     # Gatling plugin
+    settings.gradle                  # rootProject.name = 'loadtest'
+    src/gatling/java/mockload/       # Gatling simulations
+    src/gatling/resources/           # Gatling config
+    README.md
+  docs/
+    tasks/                           # Self-contained task definitions
+    TEAM-PITCH.md
+    LOAD-TEST-FINDINGS.md
+```
+
+## 4. Naming Conventions
+- **Scripts:** `kebab-case.sh` (e.g., `setup-cluster.sh`, `install-microcks.sh`).
+- **Helm values:** `values.yaml`, `values-async.yaml` (descriptive suffix for variants).
+- **OpenAPI specs:** `sample-<name>.yaml` prefix for bundled samples.
+- **Gatling simulations:** PascalCase Java classes (e.g., `PaymentGatewaySimulation.java`).
+- **Task files:** `NN-kebab-description.md` (e.g., `01-kind-cluster.md`).
+- **Makefile targets:** `kebab-case` (e.g., `load-test`, `setup-cluster`).
+
+## 5. Microcks Details
+- **Helm Chart:** `microcks/microcks` from `https://microcks.io/helm`
+- **Default Credentials:** `admin` / `microcks123`
+- **Webapp URL:** `https://microcks.127.0.0.1.nip.io`
+- **Keycloak URL:** `https://keycloak.127.0.0.1.nip.io`
+- **Keycloak Internal:** `http://microcks-keycloak.microcks.svc.cluster.local:8080`
+- **Namespace:** `microcks`
+- **Mock URL Pattern:** `http(s)://microcks.127.0.0.1.nip.io/rest/<ServiceName>/<Version>/...`
+
+## 6. Script Standards
+- All scripts start with `#!/usr/bin/env bash` and `set -euo pipefail`.
+- Use `echo` for status messages, prefixed with `---` for section headers.
+- Include `kubectl wait` or polling loops for readiness checks.
+- Scripts should be idempotent where practical.
+- Use variables for repeated values (cluster name, namespace, URLs).
+- The KIND cluster name is `microcks-poc`.
+
+## 7. Build Architecture
+- **Gradle is the primary task engine.** All lifecycle logic lives in `build.gradle`.
+- The root `build.gradle` defines Exec tasks that call shell scripts and utility tasks.
+- `loadtest/` is included as a composite build via `includeBuild` in `settings.gradle`.
+- The Gradle wrapper lives at the project root — no separate wrapper in `loadtest/`.
+- `validateSpecs` task uses Swagger Parser on the buildscript classpath.
+
+## 8. Makefile Standards
+- The Makefile has two roles:
+  1. **Environment bootstrap** (native Make targets, no JVM required):
+     - `setup-env` — installs JDK via SDKMAN! using `.sdkmanrc`
+     - `check` — verifies all required tools are on PATH
+  2. **Gradle delegation** (all other targets forward to `./gradlew`):
+     - `up`, `down`, `import`, `status`, `clean`, `load-test`, `validate-specs`, etc.
+- `.PHONY` declarations for all targets.
+- `GRADLEW := ./gradlew --console=plain -q` for clean output.
+- `help` target prints an organized, categorized list (not auto-generated grep).
+
+## 9. SDKMAN! Integration
+- `.sdkmanrc` at project root with `java=25-open`.
+- `make setup-env` runs `sdk env install` to install the JDK.
+- `sdk env` activates the project's Java version in the current shell.
+- The Gradle toolchain in `loadtest/build.gradle` targets Java 21 (Gatling compatibility)
+  but runs on the JDK 25 that SDKMAN! provides.

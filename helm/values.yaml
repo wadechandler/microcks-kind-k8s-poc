@@ -1,0 +1,29 @@
+# ---------------------------------------------------------------------------
+# Microcks Helm Values — Baseline (REST/OpenAPI mocking, no async)
+# ---------------------------------------------------------------------------
+# Chart: microcks/microcks from https://microcks.io/helm
+# Reference: https://github.com/microcks/microcks/blob/master/install/kubernetes/README.md
+#
+# Helm value paths verified against official Microcks Helm chart documentation
+# and the "On Kind with Helm" installation guide:
+#   https://microcks.io/documentation/guides/installation/kind-helm/
+#   https://microcks.io/documentation/references/configuration/helm-chart-config/
+#
+# To see all available values:
+#   helm show values microcks/microcks
+# ---------------------------------------------------------------------------
+
+# -- Microcks webapp configuration
+microcks:
+  url: microcks.127.0.0.1.nip.io
+  # Self-signed TLS cert is generated automatically when ingressSecretRef is set
+  # but no matching Secret exists yet. The Helm chart handles this.
+  ingressSecretRef: microcks-microcks-ingress-secret
+
+# -- Keycloak (authentication provider) configuration
+keycloak:
+  url: keycloak.127.0.0.1.nip.io
+  # privateUrl lets Microcks talk to Keycloak over the cluster-internal network
+  # instead of going through the Ingress (avoids TLS hairpin issues).
+  privateUrl: http://microcks-keycloak.microcks.svc.cluster.local:8080
+  ingressSecretRef: microcks-keycloak-ingress-secret

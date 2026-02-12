@@ -1,0 +1,8 @@
+rootProject.name = 'microcks-kind-k8s-poc'
+
+// The loadtest/ subproject is included as a composite build so it can have
+// its own plugins block (Gatling plugin) independent of the root build.
+includeBuild('loadtest') {
+    dependencySubstitution {
+    }
+}

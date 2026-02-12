@@ -1,0 +1,55 @@
+---
+description: Infrastructure patterns for KIND cluster, Helm deployments, and shell scripts
+globs: kind/**, helm/**, scripts/**
+---
+
+# Infrastructure Patterns
+
+## 1. KIND Cluster
+- **Cluster name:** `microcks-poc`
+- **Nodes:** Single control-plane node (sufficient for this POC).
+- **Port mappings:** Container ports 80 and 443 mapped to host ports 80 and 443.
+- **Node labels:** `ingress-ready=true` on the control-plane node (required for NGINX Ingress).
+- **API version:** `kind.x-k8s.io/v1alpha4`
+
+## 2. NGINX Ingress
+- Install via the standard KIND-compatible manifest:
+  `kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml`
+- Wait for the ingress controller pod to be ready before proceeding.
+- The ingress controller runs in the `ingress-nginx` namespace.
+
+## 3. Hostname Convention
+- All services use `*.127.0.0.1.nip.io` hostnames.
+- `microcks.127.0.0.1.nip.io` — Microcks webapp.
+- `keycloak.127.0.0.1.nip.io` — Keycloak (Microcks' auth provider).
+- nip.io resolves any `<anything>.127.0.0.1.nip.io` to `127.0.0.1` automatically.
+
+## 4. Helm Values Structure
+- `helm/values.yaml` — Baseline values for a minimal Microcks install (no async/Kafka).
+- `helm/values-async.yaml` — Extends baseline with Kafka and async protocol support.
+- Key Helm values to always set:
+  - `microcks.url` — The nip.io hostname for Microcks.
+  - `keycloak.url` — The nip.io hostname for Keycloak.
+  - `keycloak.privateUrl` — Internal cluster DNS URL for Keycloak.
+
+## 5. Script Patterns
+- **Readiness waits:** Use `kubectl wait --for=condition=ready pod -l <selector> -n <namespace> --timeout=<seconds>` after every deployment step.
+- **Section headers:** Print `--- Section Name ---` before each major step.
+- **Error handling:** `set -euo pipefail` ensures scripts fail fast on errors.
+- **Idempotency:** Check if resources exist before creating (e.g., `kind get clusters | grep -q microcks-poc`).
+- **Variables at top of script:**
+  ```bash
+  CLUSTER_NAME="microcks-poc"
+  MICROCKS_NS="microcks"
+  MICROCKS_URL="microcks.127.0.0.1.nip.io"
+  KEYCLOAK_URL="keycloak.127.0.0.1.nip.io"
+  ```
+
+## 6. Namespace Strategy
+- `ingress-nginx` — NGINX Ingress Controller (created by the ingress manifest).
+- `microcks` — All Microcks components (webapp, MongoDB, Keycloak, Postman runtime).
+- No other namespaces needed for this POC.
+
+## 7. Teardown
+- `scripts/teardown.sh` deletes the entire KIND cluster (`kind delete cluster --name microcks-poc`).
+- This is a clean destroy — no partial cleanup needed.
